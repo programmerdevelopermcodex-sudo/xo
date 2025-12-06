@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>XO متقدّم — ضد الكمبيوتر (Minimax, صوت، أنيميشن، نقاط)</title>
+<style>
+  :root{
+    --bg:#0f1724;
+    --card:#0b1220;
+    --text:#e6eef8;
+    --accent:#06b6d4;
+    --muted:#94a3b8;
+    --cell:#0b1228;
+    --cell-hover:#122036;
+    --win-line:#ffd166;
+  }
+  [data-theme="light"]{
+    --bg:#f3f7fb;
+    --card:#ffffff;
+    --text:#0b1724;
+    --accent:#0f62fe;
+    --muted:#4b5563;
+    --cell:#f8fafc;
+    --cell-hover:#eef2ff;
+    --win-line:#ff6b6b;
+  }
+
+  *{box-sizing:border-box}
+  body{
+    margin:0;
+    font-family: "Segoe UI", system-ui, Arial, sans-serif;
+    background:var(--bg);
+    color:var(--text);
+    min-height:100vh;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding:28px;
+  }
+
+  .app{
+    width:100%;
+    max-width:980px;
+    background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);
+    border-radius:14px;
+    padding:18px;
+    box-shadow: 0 8px 30px rgba(2,6,23,0.6);
+    display:grid;
+    grid-template-columns: 360px 1fr;
+    gap:18px;
+  }
+
+  /* Left panel (controls + stats) */
+  .panel{
+    background:var(--card);
+    padding:16px;
+    border-radius:10px;
+  }
+  h1{margin:0 0 8px 0; font-size:20px}
+  p.subtitle{margin:0 0 12px 0; color:var(--muted)}
+
+  .controls{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+  label.row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+  select, button, input[type="range"]{
+    padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);
+    background:transparent;color:var(--text);
+  }
+  .btn{
+    background:var(--accent);color:#fff;border:none;padding:10px;border-radius:8px;cursor:pointer;
+    box-shadow:0 6px 16px rgba(6,182,212,0.12);
+  }
+
+  .stats{
+    margin-top:14px;
+    display:grid;grid-template-columns:repeat(3,1fr);gap:8px;
+  }
+  .stat{
+    background:rgba(255,255,255,0.02);padding:8px;border-radius:8px;text-align:center;
+  }
+  .stat .num{font-size:20px;font-weight:700}
+  .stat .label{font-size:12px;color:var(--muted)}
+
+  .theme-toggle{display:flex;gap:8px;align-items:center}
+
+  /* Right panel (game area) */
+  .game-wrap{
+    background:var(--card);
+    padding:16px;border-radius:10px; display:flex; flex-direction:column; align-items:center;
+  }
+  .topbar{width:100%;display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+  .status{font-weight:600}
+  .board{
+    width:360px;height:360px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;
+    position:relative;
+  }
+  .cell{
+    background:var(--cell);
+    border-radius:8px;
+    display:flex;align-items:center;justify-content:center;
+    font-size:48px;font-weight:800;cursor:pointer;user-select:none;
+    transition:transform .12s, background .12s;
+    box-shadow: inset 0 -6px 12px rgba(0,0,0,0.35);
+  }
+  .cell:hover{transform:translateY(-4px);background:var(--cell-hover)}
+  button.small{padding:6px 10px;border-radius:8px}
+
+  /* SVG overlay for win line */
+  .overlay{
+    position:absolute;inset:0;pointer-events:none;
+  }
+  svg{width:100%;height:100%}
+
+  /* animation for the line */
+  .line{
+    stroke:var(--win-line);stroke-width:10;stroke-linecap:round;
+    stroke-dasharray:1000;stroke-dashoffset:1000;animation:draw .6s forwards;
+    filter: drop-shadow(0 8px 16px rgba(0,0,0,0.45));
+  }
+  @keyframes draw{to{stroke-dashoffset:0}}
+
+  /* footer */
+  .footer{margin-top:14px;width:100%;display:flex;justify-content:space-between;align-items:center}
+
+  @media(max-width:880px){
+    .app{grid-template-columns:1fr; padding:12px}
+    .board{width:90vw;height:90vw; max-width:420px; max-height:420px}
+  }
+</style>
+</head>
+<body>
+
+<div class="app" id="app" data-theme="">
+  <div class="panel">
+    <h1>XO — ضد الكمبيوتر</h1>
+    <p class="subtitle">العب ضد كمبيوتر من ثلاث مستويات: سهل، متوسط، صعب (Minimax لا يُهزم)</p>
+
+    <div class="controls">
+      <label class="row">
+        <span>اختر اللاعب (أنت)</span>
+        <div>
+          <button id="pickX" class="small btn">X</button>
+          <button id="pickO" class="small">O</button>
+        </div>
+      </label>
+
+      <label class="row">
+        <span>المستوى</span>
+        <select id="difficulty">
+          <option value="easy">سهل</option>
+          <option value="medium" selected>متوسط</option>
+          <option value="hard">صعب (لا يُهزم)</option>
+        </select>
+      </label>
+
+      <label class="row">
+        <span>صوت التأثيرات</span>
+        <input id="volume" type="range" min="0" max="1" step="0.05" value="0.6">
+      </label>
+
+      <label class="row theme-toggle">
+        <span>الثيم</span>
+        <div>
+          <button id="themeBtn" class="small">تبديل ثيم</button>
+        </div>
+      </label>
+
+      <div style="display:flex;gap:8px;margin-top:6px">
+        <button id="restartBtn" class="btn">إعادة اللعب</button>
+        <button id="resetScore" class="small">مسح النقاط</button>
+      </div>
+    </div>
+
+    <div class="stats" style="margin-top:14px">
+      <div class="stat">
+        <div class="num" id="wins">0</div>
+        <div class="label">فوزك</div>
+      </div>
+      <div class="stat">
+        <div class="num" id="losses">0</div>
+        <div class="label">فوز الكمبيوتر</div>
+      </div>
+      <div class="stat">
+        <div class="num" id="draws">0</div>
+        <div class="label">تعادلات</div>
+      </div>
+    </div>
+
+    <div style="margin-top:12px;color:var(--muted);font-size:13px">
+      <div>التعليمات: اضغط على خلية للعب. على مستوى "صعب" الكمبيوتر يستخدم Minimax ولا يمكن هزيمته.</div>
+    </div>
+
+  </div>
+
+  <div class="game-wrap">
+    <div class="topbar">
+      <div class="status" id="status">دورك — أنت: X</div>
+      <div>
+        <button id="undoBtn" class="small">تراجع</button>
+      </div>
+    </div>
+
+    <div class="board" id="board">
+      <!-- 9 cells -->
+      <div class="cell" data-index="0"></div>
+      <div class="cell" data-index="1"></div>
+      <div class="cell" data-index="2"></div>
+      <div class="cell" data-index="3"></div>
+      <div class="cell" data-index="4"></div>
+      <div class="cell" data-index="5"></div>
+      <div class="cell" data-index="6"></div>
+      <div class="cell" data-index="7"></div>
+      <div class="cell" data-index="8"></div>
+
+      <div class="overlay" id="overlay" aria-hidden="true">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" id="svgOverlay">
+          <!-- line will be injected here -->
+        </svg>
+      </div>
+    </div>
+
+    <div class="footer">
+      <div id="message" style="color:var(--muted)">جاهز للعب</div>
+      <div>
+        <button id="newRound" class="small">دور جديد</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+/* ---------------------------
+  Game logic + UI + Minimax
+   - Board indices:
+     0 1 2
+     3 4 5
+     6 7 8
+----------------------------*/
+
+const cells = Array.from(document.querySelectorAll('.cell'));
+const statusEl = document.getElementById('status');
+const messageEl = document.getElementById('message');
+const overlay = document.getElementById('overlay');
+const svgOverlay = document.getElementById('svgOverlay');
+
+let board = ["","","","","","","","",""];
+let human = "X";
+let ai = "O";
+let currentPlayer = "X";
+let gameActive = true;
+let difficulty = localStorage.getItem('xo_difficulty') || 'medium';
+document.getElementById('difficulty').value = difficulty;
+let volume = parseFloat(localStorage.getItem('xo_volume') || 0.6);
+document.getElementById('volume').value = volume;
+let theme = localStorage.getItem('xo_theme') || (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : '');
+document.getElementById('app').dataset.theme = theme;
+updateThemeButton();
+
+// scores
+let scores = JSON.parse(localStorage.getItem('xo_scores') || '{"wins":0,"losses":0,"draws":0}');
+renderScores();
+
+// undo
+let history = [];
+
+// preset winning combos (for animation mapping)
+const wins = [
+  [0,1,2],[3,4,5],[6,7,8],
+  [0,3,6],[1,4,7],[2,5,8],
+  [0,4,8],[2,4,6]
+];
+
+function renderScores(){
+  document.getElementById('wins').textContent = scores.wins;
+  document.getElementById('losses').textContent = scores.losses;
+  document.getElementById('draws').textContent = scores.draws;
+}
+
+function playTone(freq, length=120, type='sine', gain=0.12){
+  // simple WebAudio tone
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    g.gain.value = gain * (parseFloat(document.getElementById('volume').value) || volume);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start();
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + length/1000);
+    o.stop(ctx.currentTime + length/1000 + 0.02);
+  } catch(e){
+    // ignore if not allowed
+  }
+}
+
+function clickCell(index){
+  if(!gameActive || board[index] !== "") return;
+  makeMove(index, human);
+  history.push(board.slice());
+  playTone(440, 100);
+  checkAfterMove(human);
+  if(gameActive){
+    // AI move with slight delay to feel natural
+    statusEl.textContent = "دور الكمبيوتر...";
+    setTimeout(()=> {
+      aiPlay();
+      checkAfterMove(ai);
+    }, 450);
+  }
+}
+
+cells.forEach(c => c.addEventListener('click', () => clickCell(parseInt(c.dataset.index))));
+
+function makeMove(i, player){
+  board[i] = player;
+  cells[i].textContent = player;
+  cells[i].style.opacity = 1;
+  currentPlayer = player;
+  statusEl.textContent = player === human ? "دور الكمبيوتر..." : "دورك — أنت: " + human;
+}
+
+function checkAfterMove(player){
+  const winCombo = getWinner(board);
+  if(winCombo){
+    gameActive = false;
+    highlightWin(winCombo);
+    if(player === human){
+      messageEl.textContent = "🎉 أنت فزت!";
+      scores.wins++;
+      playTone(880, 220, 'triangle', 0.16);
+    } else {
+      messageEl.textContent = "💻 الكمبيوتر فاز!";
+      scores.losses++;
+      playTone(196, 220, 'sawtooth', 0.16);
+    }
+    saveScores();
+    renderScores();
+    statusEl.textContent = "انتهت الجولة";
+    return;
+  }
+  if(board.every(cell => cell !== "")){
+    gameActive = false;
+    messageEl.textContent = "🤝 تعادل";
+    scores.draws++;
+    saveScores();
+    renderScores();
+    playTone(660, 140, 'sine', 0.12);
+    statusEl.textContent = "انتهت الجولة";
+    return;
+  }
+  // continue
+  if(player === ai) statusEl.textContent = "دورك — أنت: " + human;
+}
+
+function getWinner(b){
+  for(const combo of wins){
+    const [a,b1,c] = combo;
+    if(board[a] && board[a] === board[b1] && board[a] === board[c]) return combo;
+  }
+  return null;
+}
+
+function highlightWin(combo){
+  // compute svg coordinates based on combo centers (0..100)
+  const coords = [
+    [16.6,16.6],[50,16.6],[83.3,16.6],
+    [16.6,50],[50,50],[83.3,50],
+    [16.6,83.3],[50,83.3],[83.3,83.3]
+  ];
+  const [i,j,k] = combo;
+  const x1 = coords[i][0], y1 = coords[i][1];
+  const x2 = coords[k][0], y2 = coords[k][1];
+
+  svgOverlay.innerHTML = ''; // clear
+  const ns = "http://www.w3.org/2000/svg";
+  const line = document.createElementNS(ns,'line');
+  line.setAttribute('x1', x1);
+  line.setAttribute('y1', y1);
+  line.setAttribute('x2', x1);
+  line.setAttribute('y2', y1);
+  line.setAttribute('class','line');
+  line.setAttribute('stroke-linecap','round');
+  svgOverlay.appendChild(line);
+
+  // animate to (x2,y2)
+  // use requestAnimationFrame to set final coords after short tick to allow CSS animation
+  requestAnimationFrame(()=> {
+    line.setAttribute('x2', x2);
+    line.setAttribute('y2', y2);
+  });
+
+  // also briefly pulse the winning cells
+  combo.forEach(idx => {
+    const el = cells[idx];
+    el.animate([
+      { transform: 'scale(1)', boxShadow: 'inset 0 -6px 12px rgba(0,0,0,0.35)' },
+      { transform: 'scale(1.08)', boxShadow: '0 6px 18px rgba(0,0,0,0.45)' },
+      { transform: 'scale(1)' }
+    ], { duration: 700 });
+  });
+}
+
+function aiPlay(){
+  const lvl = document.getElementById('difficulty').value;
+  let move;
+  if(lvl === 'easy'){
+    // random available
+    const empties = board.map((v,i)=> v===""?i:null).filter(v=>v!==null);
+    move = empties[Math.floor(Math.random()*empties.length)];
+    makeMove(move, ai);
+  } else if(lvl === 'medium'){
+    // try win, block, else random
+    // win
+    for(let i=0;i<9;i++){
+      if(board[i] === ""){
+        board[i] = ai;
+        if(checkWinState(board, ai)){ board[i] = ""; makeMove(i, ai); return; }
+        board[i] = "";
+      }
+    }
+    // block
+    for(let i=0;i<9;i++){
+      if(board[i] === ""){
+        board[i] = human;
+        if(checkWinState(board, human)){ board[i] = ""; makeMove(i, ai); return; }
+        board[i] = "";
+      }
+    }
+    // prefer center, corners, sides
+    const order = [4,0,2,6,8,1,3,5,7];
+    for(const idx of order){
+      if(board[idx] === ""){ makeMove(idx, ai); return; }
+    }
+  } else {
+    // hard -> minimax (unbeatable)
+    const best = minimax(board.slice(), ai);
+    makeMove(best.index, ai);
+  }
+  playTone(320 + Math.random()*160, 120, 'sine', 0.1);
+}
+
+/* ---------- Minimax algorithm ----------
+ returns an object {index: bestIndex, score: bestScore}
+----------------------------------------*/
+function minimax(newBoard, playerSign){
+  // available spots
+  const avail = newBoard.map((v,i)=> v===""? i: null).filter(v=>v!==null);
+
+  const winner = evaluateWinner(newBoard);
+  if(winner !== null){
+    // terminal states
+    if(winner === ai) return {score: 10};
+    else if(winner === human) return {score: -10};
+    else return {score: 0}; // draw
+  }
+
+  const moves = [];
+
+  for(const i of avail){
+    const move = {};
+    move.index = i;
+    newBoard[i] = playerSign;
+
+    if(playerSign === ai){
+      const result = minimax(newBoard, human);
+      move.score = result.score;
+    } else {
+      const result = minimax(newBoard, ai);
+      move.score = result.score;
+    }
+
+    newBoard[i] = "";
+    moves.push(move);
+  }
+
+  // choose best move
+  let bestMove;
+  if(playerSign === ai){
+    let bestScore = -Infinity;
+    for(const m of moves){
+      if(m.score > bestScore){ bestScore = m.score; bestMove = m; }
+    }
+  } else {
+    let bestScore = Infinity;
+    for(const m of moves){
+      if(m.score < bestScore){ bestScore = m.score; bestMove = m; }
+    }
+  }
+  return bestMove;
+}
+
+// helper to evaluate terminal state quickly
+function evaluateWinner(b){
+  for(const combo of wins){
+    const [a,b1,c] = combo;
+    if(b[a] && b[a] === b[b1] && b[a] === b[c]) return b[a];
+  }
+  if(b.every(cell => cell !== "")) return 'draw';
+  return null;
+}
+
+function checkWinState(b, p){
+  return wins.some(c => c.every(i => b[i] === p));
+}
+
+/* ------------ UI controls -------------*/
+document.getElementById('difficulty').addEventListener('change', (e)=>{
+  localStorage.setItem('xo_difficulty', e.target.value);
+  messageEl.textContent = "تم تغيير المستوى إلى: " + (e.target.value === 'easy' ? 'سهل' : e.target.value==='medium' ? 'متوسط' : 'صعب');
+});
+document.getElementById('volume').addEventListener('input', (e)=>{
+  localStorage.setItem('xo_volume', e.target.value);
+});
+document.getElementById('pickX').addEventListener('click', ()=>{
+  human = "X"; ai = "O"; restart(true);
+  document.getElementById('pickX').classList.add('btn'); document.getElementById('pickO').classList.remove('btn');
+  messageEl.textContent = "أنت X الآن";
+});
+document.getElementById('pickO').addEventListener('click', ()=>{
+  human = "O"; ai = "X"; restart(true);
+  document.getElementById('pickO').classList.add('btn'); document.getElementById('pickX').classList.remove('btn');
+  messageEl.textContent = "أنت O الآن — الكمبيوتر يلعب أولاً";
+  // if human is O, AI moves first
+  setTimeout(()=> aiPlay(), 300);
+});
+
+document.getElementById('restartBtn').addEventListener('click', ()=> restart());
+document.getElementById('newRound').addEventListener('click', ()=> restart());
+document.getElementById('resetScore').addEventListener('click', ()=>{
+  if(confirm('مسح النقاط؟')){ scores = {wins:0,losses:0,draws:0}; saveScores(); renderScores(); messageEl.textContent='تم مسح النقاط'; }
+});
+document.getElementById('undoBtn').addEventListener('click', ()=>{
+  if(history.length>0){
+    board = history.pop();
+    applyBoard();
+    gameActive = true;
+    messageEl.textContent = "تم التراجع";
+    svgOverlay.innerHTML = '';
+  } else {
+    messageEl.textContent = "لا يوجد حركات للتراجع";
+  }
+});
+
+document.getElementById('themeBtn').addEventListener('click', toggleTheme);
+
+// keyboard support (1-9)
+document.addEventListener('keydown', (e)=>{
+  if(!gameActive) return;
+  const map = {'1':6,'2':7,'3':8,'4':3,'5':4,'6':5,'7':0,'8':1,'9':2};
+  if(map[e.key]) clickCell(map[e.key]);
+});
+
+/* ---------- helper functions ----------*/
+function restart(forceHuman=false){
+  board = ["","","","","","","","",""];
+  history = [];
+  gameActive = true;
+  cells.forEach(c => c.textContent = "");
+  svgOverlay.innerHTML = '';
+  messageEl.textContent = "جولة جديدة — جاهز";
+  statusEl.textContent = "دورك — أنت: " + human;
+  if(forceHuman === true){
+    // if human is O, AI starts automatically elsewhere when picking O
+    if(human === 'O'){ setTimeout(()=> aiPlay(), 350); }
+  } else {
+    // if current settings cause AI to start (human O), let it
+    if(human === 'O'){ setTimeout(()=> aiPlay(), 350); }
+  }
+}
+
+function applyBoard(){
+  cells.forEach((c,i)=> c.textContent = board[i]);
+  svgOverlay.innerHTML = '';
+  const w = getWinner(board);
+  if(w){ highlightWin(w); }
+}
+
+function saveScores(){ localStorage.setItem('xo_scores', JSON.stringify(scores)); }
+
+function toggleTheme(){
+  const app = document.getElementById('app');
+  if(app.dataset.theme === 'light'){ app.dataset.theme = ''; theme = ''; }
+  else { app.dataset.theme = 'light'; theme = 'light'; }
+  localStorage.setItem('xo_theme', theme);
+  updateThemeButton();
+}
+function updateThemeButton(){
+  const btn = document.getElementById('themeBtn');
+  btn.textContent = (document.getElementById('app').dataset.theme === 'light') ? 'ثيم: فاتح' : 'ثيم: داكن';
+}
+
+/* initialize */
+(function init(){
+  // attach cell indices and accessibility
+  cells.forEach((c,i)=> c.setAttribute('aria-label','خلية ' + (i+1)));
+  // mark selected player button
+  if(human === 'X'){ document.getElementById('pickX').classList.add('btn'); }
+  else { document.getElementById('pickO').classList.add('btn'); }
+  // if human is O, let AI start
+  if(human === 'O'){ setTimeout(()=> aiPlay(), 450); }
+  document.getElementById('difficulty').value = difficulty;
+  document.getElementById('volume').value = volume;
+})();
+</script>
+
+</body>
+</html>
